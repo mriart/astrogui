@@ -16,7 +16,7 @@ It requires a file named astrogui.key with these two lines:
 
 &nbsp;  app\_secret=...
 
-
+![astrogui](screenshot.jpg)
 
 Credits to Astronomy API https://astronomyapi.com/
 
