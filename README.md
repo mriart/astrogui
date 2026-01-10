@@ -10,7 +10,7 @@ It only works in Northern Hemisphere locations with the observer in Barcelona (f
 
 It requires the api key (app id \& app secrete) from Astronomy API to run it. 
 
-It requires a file named keys.txt with these two lines:
+It requires a file named astrogui.key with these two lines:
 
 &nbsp;  app\_id=...
 

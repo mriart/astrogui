@@ -3,7 +3,7 @@
 # Display celestial bodies on a 2D canvas using altitude and azimuth data from astronomyAPI.com.
 # It only works in Northern Hemisphere locations with the observer in Barcelona (for now).
 # It requires the api key (app id & app secrete) from Astronomy API to run it. 
-# It requires a file named keys.txt with these two lines:
+# It requires a file named astrogui.key with these two lines:
 #    app_id=...
 #    app_secret=...
 #
@@ -29,7 +29,7 @@ moon_phase = "" # Moon phase utf8 char. If waxing (crescent): \U0000263D, if wan
 # Open the file and read lines, storing them in a dictionary
 try:
     keys = {}
-    with open('keys.txt', 'r') as f:
+    with open('astrogui.key', 'r') as f:
         for line in f:
             if '=' in line:
                 name, value = line.strip().split('=')
@@ -39,7 +39,7 @@ try:
     print(f"ID: {app_id}\nSecret: {app_secret}\n")
 except Exception as e:
     print(f"Error reading keys.txt: {e}")
-    print("It requires a file named keys.txt with two lines:\napp_id=...\napp_secret=...\nGet them at https://astronomyapi.com/")
+    print("It requires a file named astrogui.key with two lines:\napp_id=...\napp_secret=...\nGet them at https://astronomyapi.com/")
     exit(1)
 
 # Setup HTTP Basic Auth for connection
