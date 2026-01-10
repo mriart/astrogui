@@ -11,6 +11,7 @@
 # MRS 202601.
 
 
+import os
 import tkinter as tk
 import http.client
 import base64
@@ -26,10 +27,12 @@ bodies = {} # Static, represents the astro data from the API. Is a dict of tuple
 body_locations = []  # Dynamic (when changing window size) list of body locations in canvas, for hover detection.  Is a list of dicts -> [{"id": "mars", "x": 100, "y": 200, "r": 8, "alt": 45.2, "azi": 180.5}, ...]   
 moon_phase = "" # Moon phase utf8 char. If waxing (crescent): \U0000263D, if waning (decrescent): \U0000263E
 
-# Open the file and read lines, storing them in a dictionary
+# Open the file and read lines, storing them in a dictionary. First, get the absolute path of the current script
 try:
+    script_dir = os.path.dirname(os.path.abspath(__file__))
+    key_file_path = os.path.join(script_dir, 'astrogui.key')
     keys = {}
-    with open('astrogui.key', 'r') as f:
+    with open(key_file_path, 'r') as f:
         for line in f:
             if '=' in line:
                 name, value = line.strip().split('=')
