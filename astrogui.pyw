@@ -83,7 +83,8 @@ def fetch_bodies():
                 if body_id != "earth":
                     bodies[body_id] = (float(alt), float(azm))
                 if body_id == "moon":
-                    moon_phase = cells[0].get("extraInfo", {}).get("phase", "")
+                    # API returns an object like {"angel": .., "fraction": .., "string": "Waxing Crescent"}
+                    moon_phase = cells[0].get("extraInfo", {}).get("phase", {}).get("string", "")
     except Exception as e:
         print(f"Error fetching data: {e}")
         return {}

@@ -1,0 +1,250 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Star Map">
+<title>Star Map - Barcelona, now</title>
+<style>
+  html, body { margin: 0; height: 100%; background: #000; color: #fff;
+    font-family: -apple-system, "Segoe UI", system-ui, sans-serif; overflow: hidden; }
+  #wrap { position: fixed; inset: 0; display: flex; flex-direction: column; }
+  #map { flex: 1; min-height: 0; position: relative; }
+  canvas { position: absolute; inset: 0; width: 100%; height: 100%; touch-action: manipulation; }
+  #bar { display: flex; align-items: center; gap: 12px;
+    padding: 10px 12px calc(10px + env(safe-area-inset-bottom)); background: #111; }
+  #slider { flex: 1; min-width: 0; margin: 0; }
+  #info { position: absolute; top: calc(8px + env(safe-area-inset-top)); left: calc(10px + env(safe-area-inset-left));
+    pointer-events: none; }
+  #clock { font-size: 13px; font-weight: normal; font-variant-numeric: tabular-nums; white-space: pre-line; }
+</style>
+</head>
+<body>
+<div id="wrap">
+  <div id="map">
+    <canvas id="canvas"></canvas>
+    <div id="info"><div id="clock"></div></div>
+  </div>
+  <div id="bar">
+    <input id="slider" type="range" min="-720" max="720" step="5" value="0" aria-label="Time offset in minutes">
+  </div>
+</div>
+<!-- astronomy-engine 2.1.19 (MIT, https://github.com/cosinekitty/astronomy), vendored so no network is needed -->
+<script src="astronomy.browser.min.js"></script>
+<script>
+const canvas = document.getElementById("canvas");
+const ctx = canvas.getContext("2d");
+const clockEl = document.getElementById("clock");
+const slider = document.getElementById("slider");
+
+// *** Sky computation (all in the browser) ***
+const LAT = 41.3874, LON = 2.1686, ELEVATION = 1;   // Barcelona, Spain
+const observer = new Astronomy.Observer(LAT, LON, ELEVATION);
+const BODY_NAMES = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"];
+
+// Altitude/azimuth in degrees (topocentric, with atmospheric refraction)
+function bodyPosition(name, date) {
+  const equ = Astronomy.Equator(name, date, observer, true, true);
+  const hor = Astronomy.Horizon(date, observer, equ.ra, equ.dec, "normal");
+  return { alt: hor.altitude, azi: hor.azimuth };
+}
+
+// Moon phase name from the Moon-Sun elongation angle (0 new, 90 first quarter, 180 full, 270 last quarter)
+function moonPhaseName(angle) {
+  const names = ["New Moon", "Waxing Crescent", "First Quarter", "Waxing Gibbous",
+                 "Full Moon", "Waning Gibbous", "Last Quarter", "Waning Crescent"];
+  return names[Math.floor(((angle + 22.5) % 360) / 45)];
+}
+
+function computeSky(date) {
+  const bodies = {};
+  for (const name of BODY_NAMES) bodies[name.toLowerCase()] = bodyPosition(name, date);
+  const angle = Astronomy.MoonPhase(date);
+  const moon = {
+    fraction: Astronomy.Illumination("Moon", date).phase_fraction,   // illuminated fraction 0..1
+    waxing: angle < 180,
+    phase: moonPhaseName(angle),
+  };
+  return { bodies, moon };
+}
+
+// *** Drawing ***
+let sky = null;           // {bodies: {name: {alt, azi}}, moon: {fraction, waxing, phase}} for the displayed time
+let bodyLocations = [];   // [{id, x, y, r, alt, azi}] for tap detection
+let tooltip = null;       // {x, y, lines}
+let w = 0, h = 0;
+
+function coordinatesFromAltAzi(alt, azi, cx, cy) {
+  let x;
+  if (azi <= 90) x = -azi;
+  else if (azi <= 270) x = azi - 180;
+  else x = 90 - (azi - 270);
+  return [(x / 90) * cx + cx, cy - (alt / 90) * cy];
+}
+
+function resize() {
+  const rect = canvas.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  w = rect.width; h = rect.height;
+  canvas.width = Math.round(w * dpr);
+  canvas.height = Math.round(h * dpr);
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  draw();
+}
+
+function text(str, x, y, color, font, align) {
+  ctx.fillStyle = color;
+  ctx.font = font;
+  ctx.textAlign = align || "center";
+  ctx.textBaseline = "middle";
+  ctx.fillText(str, x, y);
+}
+
+function circle(x, y, r, fill) {
+  ctx.beginPath();
+  ctx.arc(x, y, r, 0, Math.PI * 2);
+  ctx.fillStyle = fill;
+  ctx.fill();
+  ctx.strokeStyle = "black";
+  ctx.lineWidth = 1;
+  ctx.stroke();
+}
+
+// Moon disc with lit part shaped by the illuminated fraction. Waxing: lit on the right, waning: on the left.
+function drawMoon(x, y, fraction, waxing) {
+  const R = 12;
+  const k = 1 - 2 * fraction;           // >0 crescent, <0 gibbous
+  ctx.save();
+  ctx.translate(x, y);
+  if (!waxing) ctx.scale(-1, 1);
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.fillStyle = "#333"; ctx.fill();
+  if (fraction > 0.01) {
+    ctx.beginPath();
+    ctx.arc(0, 0, R, -Math.PI / 2, Math.PI / 2, false);
+    ctx.ellipse(0, 0, Math.max(R * Math.abs(k), 0.01), R, 0, Math.PI / 2, -Math.PI / 2, k > 0);
+    ctx.closePath();
+    ctx.fillStyle = "yellow"; ctx.fill();
+  }
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.strokeStyle = "#888"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.restore();
+}
+
+function draw() {
+  ctx.clearRect(0, 0, w, h);
+  const cx = w / 2, cy = h / 2;
+
+  // Axes
+  ctx.strokeStyle = "red";
+  ctx.lineWidth = 1;
+  ctx.setLineDash([4, 4]);
+  ctx.beginPath(); ctx.moveTo(cx, 0); ctx.lineTo(cx, h); ctx.stroke();
+  ctx.beginPath(); ctx.moveTo(0, cy); ctx.lineTo(w, cy); ctx.stroke();
+  ctx.setLineDash([]);
+
+  // Cardinal labels
+  const small = "12px Arial";
+  text("E", 10, cy + 10, "red", small);
+  text("W", w - 10, cy + 10, "red", small);
+  text("S", cx + 10, 10, "red", small);
+  text("horizon", w - 30, cy - 10, "red", small);
+
+  bodyLocations = [];
+  if (!sky) return;
+  const radius = 6;
+  for (const [name, b] of Object.entries(sky.bodies)) {
+    const [x, y] = coordinatesFromAltAzi(b.alt, b.azi, cx, cy);
+    if (name === "sun") {
+      text("\u{1F506}", x, y, "yellow", "28px Arial");
+    } else if (name === "moon") {
+      drawMoon(x, y, sky.moon.fraction, sky.moon.waxing);
+    } else if (name === "mars") {
+      circle(x, y, radius, "red");
+    } else if (name === "saturn") {
+      circle(x, y, radius, "white");
+      ctx.strokeStyle = "white"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.moveTo(x - radius - 4, y); ctx.lineTo(x + radius + 5, y); ctx.stroke();
+    } else {
+      circle(x, y, radius, "white");
+      text(name, x, y - (radius + 10), "white", "italic 12px Arial");
+    }
+    bodyLocations.push({ id: name, x, y, r: name === "moon" ? 12 : radius, alt: b.alt, azi: b.azi });
+  }
+
+  if (tooltip) drawTooltip();
+}
+
+function drawTooltip() {
+  const lines = tooltip.lines;
+  const lh = 14, pad = 6;
+  ctx.font = "12px Consolas, monospace";
+  const tw = Math.max(...lines.map(l => ctx.measureText(l).width)) + pad * 2;
+  const th = lines.length * lh + pad * 2;
+  let tx = tooltip.x + 15, ty = tooltip.y + 15;
+  if (tx + tw > w) tx = tooltip.x - 15 - tw;
+  if (ty + th > h) ty = tooltip.y - 15 - th;
+  tx = Math.max(0, tx); ty = Math.max(0, ty);
+  ctx.fillStyle = "rgba(0,0,0,0.8)";
+  ctx.fillRect(tx, ty, tw, th);
+  ctx.strokeStyle = "cyan"; ctx.lineWidth = 1;
+  ctx.strokeRect(tx, ty, tw, th);
+  lines.forEach((l, i) => text(l, tx + pad, ty + pad + lh / 2 + i * lh, "cyan", "12px Consolas, monospace", "left"));
+}
+
+// Tap replaces hover: cumulative info for all bodies within range of the tap
+canvas.addEventListener("pointerdown", (e) => {
+  const rect = canvas.getBoundingClientRect();
+  const px = e.clientX - rect.left, py = e.clientY - rect.top;
+  const lines = [];
+  for (const b of bodyLocations) {
+    if (Math.hypot(px - b.x, py - b.y) < b.r + 18) {
+      lines.push(b.id.toUpperCase(), `Alt: ${b.alt.toFixed(2)}\u00B0`, `Azi: ${b.azi.toFixed(2)}\u00B0`);
+      if (b.id === "moon") lines.push(sky.moon.phase, `Lit: ${(sky.moon.fraction * 100).toFixed(0)}%`);
+    }
+  }
+  // Tapping the same body(ies) again hides the tooltip
+  const same = tooltip && lines.length === tooltip.lines.length && lines.every((l, i) => l === tooltip.lines[i]);
+  tooltip = lines.length && !same ? { x: px, y: py, lines } : null;
+  draw();
+});
+
+// *** Time ***
+// Displayed time = now + slider offset (minutes)
+function displayedDate() {
+  return new Date(Date.now() + Number(slider.value) * 60000);
+}
+
+function updateClock(t) {
+  const offset = Number(slider.value);
+  const hh = String(t.getHours()).padStart(2, "0"), mm = String(t.getMinutes()).padStart(2, "0");
+  const day = t.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  let rel = "";
+  if (offset !== 0) {
+    const a = Math.abs(offset);
+    rel = ` (${offset > 0 ? "+" : "-"}${Math.floor(a / 60)}h${a % 60 ? String(a % 60).padStart(2, "0") : ""})`;
+  }
+  clockEl.textContent = `Barcelona\n${hh}:${mm}${rel} \u00B7 ${day}`;
+}
+
+// Recompute the sky for the displayed time, update the clock and redraw
+function update() {
+  const t = displayedDate();
+  sky = computeSky(t);
+  updateClock(t);
+  tooltip = null;
+  draw();
+}
+
+slider.addEventListener("input", update);          // bodies and clock follow the thumb while dragging
+setInterval(update, 30000);                        // keep "now" current
+window.addEventListener("resize", resize);
+window.addEventListener("orientationchange", () => setTimeout(resize, 100));
+update();
+resize();
+</script>
+</body>
+</html>
