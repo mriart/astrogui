@@ -7,7 +7,7 @@
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
 <meta name="apple-mobile-web-app-title" content="Star Map">
-<title>Star Map - Barcelona, now</title>
+<title>Celestial Bodies</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; color: #fff;
     font-family: -apple-system, "Segoe UI", system-ui, sans-serif; overflow: hidden; }
@@ -41,8 +41,9 @@ const clockEl = document.getElementById("clock");
 const slider = document.getElementById("slider");
 
 // *** Sky computation (all in the browser) ***
-const LAT = 41.3874, LON = 2.1686, ELEVATION = 1;   // Barcelona, Spain
-const observer = new Astronomy.Observer(LAT, LON, ELEVATION);
+// Observer position comes from the device GPS; if no fix is acquired, the sky and label fall back to Barcelona, Spain
+let observer = new Astronomy.Observer(41.3874, 2.1686, 1);
+let locationLabel = "Barcelona";
 const BODY_NAMES = ["Sun", "Moon", "Mercury", "Venus", "Mars", "Jupiter", "Saturn", "Uranus", "Neptune", "Pluto"];
 
 // Altitude/azimuth in degrees (topocentric, with atmospheric refraction)
@@ -227,7 +228,7 @@ function updateClock(t) {
     const a = Math.abs(offset);
     rel = ` (${offset > 0 ? "+" : "-"}${Math.floor(a / 60)}h${a % 60 ? String(a % 60).padStart(2, "0") : ""})`;
   }
-  clockEl.textContent = `Barcelona\n${hh}:${mm}${rel} \u00B7 ${day}`;
+  clockEl.textContent = `${locationLabel}\n${hh}:${mm}${rel} \u00B7 ${day}`;
 }
 
 // Recompute the sky for the displayed time, update the clock and redraw
@@ -237,6 +238,44 @@ function update() {
   updateClock(t);
   tooltip = null;
   draw();
+}
+
+function setObserver(lat, lon, elevation, label) {
+  observer = new Astronomy.Observer(lat, lon, elevation);
+  locationLabel = label;
+  update();
+}
+
+// Nearest city name via OpenStreetMap Nominatim reverse geocoding; resolves to null if none found or on any error
+async function lookupCity(lat, lon) {
+  try {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 8000);
+    const url = `https://nominatim.openstreetmap.org/reverse?format=jsonv2&zoom=10&addressdetails=1&accept-language=en&lat=${lat}&lon=${lon}`;
+    const res = await fetch(url, { signal: ctrl.signal });
+    clearTimeout(timer);
+    if (!res.ok) return null;
+    const a = (await res.json()).address || {};
+    return a.city || a.town || a.village || a.municipality || a.county || null;
+  } catch (e) {
+    return null;
+  }
+}
+
+// Device GPS (requires HTTPS or localhost); if no fix is acquired keep the Barcelona fallback
+if ("geolocation" in navigator) {
+  navigator.geolocation.getCurrentPosition(
+    async (pos) => {
+      const { latitude, longitude, altitude } = pos.coords;
+      // Coordinates first (fallback label), then replace with the city name if one is found
+      setObserver(latitude, longitude, Number.isFinite(altitude) ? altitude : 0,
+                  `lat ${latitude.toFixed(4)}, lon ${longitude.toFixed(4)}`);
+      const city = await lookupCity(latitude, longitude);
+      if (city) { locationLabel = city; updateClock(displayedDate()); }
+    },
+    () => {},
+    { enableHighAccuracy: true, timeout: 15000, maximumAge: 60000 }
+  );
 }
 
 slider.addEventListener("input", update);          // bodies and clock follow the thumb while dragging
