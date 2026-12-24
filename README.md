@@ -57,8 +57,3 @@ Run locally (Python standard library only, nothing to install):
     python web/app.py
 
 Then open http://localhost:8080. To view it on an iPhone, connect it to the same Wi-Fi network and open `http://<your-PC-IP>:8080` in Safari. You may need to allow Python through the Windows firewall.
-
-## Next
-
-- Get the place of the observer, and calculate accordingly.
-- Put in a serverless service.
