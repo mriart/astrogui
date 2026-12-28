@@ -78,7 +78,12 @@ let bodyLocations = [];   // [{id, x, y, r, alt, azi}] for tap detection
 let tooltip = null;       // {x, y, lines}
 let w = 0, h = 0;
 
+// In the southern hemisphere the view faces north (the sun path is there): same layout turned 180 degrees,
+// so N is on the centre axis, E on the right and W on the left
+function facingNorth() { return observer.latitude < 0; }
+
 function coordinatesFromAltAzi(alt, azi, cx, cy) {
+  if (facingNorth()) azi = (azi + 180) % 360;
   let x;
   if (azi <= 90) x = -azi;
   else if (azi <= 270) x = azi - 180;
@@ -174,9 +179,9 @@ function draw() {
 
   // Cardinal labels
   const small = "12px Arial";
-  text("E", 10, cy + 10, "red", small);
-  text("W", w - 10, cy + 10, "red", small);
-  text("S", cx + 10, 10, "red", small);
+  text(facingNorth() ? "W" : "E", 10, cy + 10, "red", small);
+  text(facingNorth() ? "E" : "W", w - 10, cy + 10, "red", small);
+  text(facingNorth() ? "N" : "S", cx + 10, cy - 10, "red", small);
   text("horizon", w - 30, cy - 10, "red", small);
 
   bodyLocations = [];
@@ -187,7 +192,7 @@ function draw() {
     if (name === "sun") {
       text("\u{1F506}", x, y, "yellow", "28px Arial");
     } else if (name === "moon") {
-      drawMoon(x, y, sky.moon.fraction, sky.moon.waxing);
+      drawMoon(x, y, sky.moon.fraction, sky.moon.waxing !== facingNorth());   // lit side is mirrored when facing north
     } else if (name === "mars") {
       circle(x, y, radius, "red");
     } else if (name === "saturn") {
