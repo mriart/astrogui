@@ -193,6 +193,18 @@ function draw() {
       text("\u{1F506}", x, y, "yellow", "28px Arial");
     } else if (name === "moon") {
       drawMoon(x, y, sky.moon.fraction, sky.moon.waxing !== facingNorth());   // lit side is mirrored when facing north
+    } else if (name === "venus") {
+      // Venus symbol: circle on top of a cross, centred on the body position
+      ctx.strokeStyle = "white"; ctx.fillStyle = "white"; ctx.lineWidth = 2;
+      ctx.beginPath(); ctx.arc(x, y - 3, 5, 0, Math.PI * 2); ctx.fill();
+      ctx.beginPath(); ctx.moveTo(x, y + 2); ctx.lineTo(x, y + 11); ctx.moveTo(x - 4, y + 7); ctx.lineTo(x + 4, y + 7); ctx.stroke();
+    } else if (name === "jupiter") {
+      // Jupiter, bigger with the brown eye
+      circle(x, y, radius * 1.4, "white");
+      ctx.beginPath(); ctx.ellipse(x + 2.4, y + 3, 2.9, 1.8, 0, 0, Math.PI * 2);
+      ctx.fillStyle = "brown"; ctx.fill();
+    } else if (name === "mercury") {
+      circle(x, y, radius * 0.8, "gray");   // 20% smaller than the other planets, no name
     } else if (name === "mars") {
       circle(x, y, radius, "red");
     } else if (name === "saturn") {
