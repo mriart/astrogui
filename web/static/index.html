@@ -146,8 +146,11 @@ function drawCompass() {
   if (compassHeading === null) {
     // no compass found or no access to it; a hint says how to get it (iOS: tap, elsewhere: HTTPS)
     const hint = compassNeedsTap ? "tap to enable" : !window.isSecureContext ? "needs HTTPS" : compassNote;
-    text("No Compass", w - 8, hint ? y - 6 : y, "#888", "bold 12px Arial", "right");
+    text("No Compass", w - 8, y - 6, "#888", "bold 12px Arial", "right");
     if (hint) text(hint, w - 8, y + 8, "#888", "9px Arial", "right");
+    // diagnostics (v4): events received: absolute / relative / sensor readings, last alpha seen
+    text(`v4 a${compassCount.abs} r${compassCount.rel} s${compassCount.sensor} ${compassCount.lastAlpha}`,
+         w - 8, y + 20, "#666", "9px Arial", "right");
     return;
   }
   ctx.save();
@@ -261,6 +264,8 @@ canvas.addEventListener("pointerdown", (e) => {
 let compassHeading = null;
 let compassNeedsTap = false;   // iOS: access must be requested by tapping the "No Compass" label
 let compassNote = "";          // why there is no heading (shown under "No Compass")
+const compassCount = { abs: 0, rel: 0, sensor: 0, lastAlpha: "-" };
+setInterval(() => { if (compassHeading === null) draw(); }, 1000);   // refresh the diagnostics
 
 function setCompassNote(note) {
   if (compassHeading === null && compassNote !== note) { compassNote = note; draw(); }
@@ -276,6 +281,8 @@ function setHeading(heading) {
 
 function onOrientation(e) {
   let heading = null;
+  compassCount[e.type === "deviceorientationabsolute" ? "abs" : "rel"]++;
+  compassCount.lastAlpha = e.alpha === null ? "null" : `${Math.round(e.alpha)}${e.absolute ? "A" : "R"}`;
   if (Number.isFinite(e.webkitCompassHeading)) heading = e.webkitCompassHeading;          // iOS
   else if (e.absolute && Number.isFinite(e.alpha)) heading = 360 - e.alpha;               // Android
   if (heading !== null) setHeading(heading);
@@ -288,6 +295,7 @@ function startOrientationSensor() {
   try {
     const sensor = new AbsoluteOrientationSensor({ frequency: 10 });
     sensor.addEventListener("reading", () => {
+      compassCount.sensor++;
       const [x, y, z, w] = sensor.quaternion;
       // same angle as 360 - alpha: heading of the device's y axis in the east-north-up frame
       setHeading(Math.atan2(2 * (x * y - z * w), 1 - 2 * (x * x + z * z)) * 180 / Math.PI);
