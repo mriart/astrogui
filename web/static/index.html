@@ -139,7 +139,8 @@ function drawMoon(x, y, fraction, waxing) {
 function drawCompass() {
   const x = w - 36, y = 36, R = 22;
   if (compassHeading === null) {
-    text("NC", x, y, "#888", "bold 14px Arial");   // no compass found or no access to it
+    text("NC", x, y - 4, "#888", "bold 14px Arial");   // no compass found or no access to it
+    text(compassStatus.slice(0, 12), x, y + 10, "#888", "9px Arial");
     return;
   }
   ctx.save();
@@ -239,12 +240,16 @@ canvas.addEventListener("pointerdown", (e) => {
 // *** Compass ***
 // Heading in degrees clockwise from north (null = no compass available)
 let compassHeading = null;
+let compassStatus = "no api";   // small diagnostic text shown under "NC"
 
 function onOrientation(e) {
   let heading = null;
   if (Number.isFinite(e.webkitCompassHeading)) heading = e.webkitCompassHeading;          // iOS
   else if (e.absolute && Number.isFinite(e.alpha)) heading = 360 - e.alpha;               // Android
-  if (heading === null) return;
+  if (heading === null) {
+    if (compassHeading === null && compassStatus !== "no heading") { compassStatus = "no heading"; draw(); }
+    return;
+  }
   heading = (heading + ((screen.orientation && screen.orientation.angle) || 0) + 360) % 360;
   if (compassHeading === null || Math.abs(heading - compassHeading) >= 1) {
     compassHeading = heading;
@@ -254,19 +259,31 @@ function onOrientation(e) {
 
 if ("DeviceOrientationEvent" in window) {
   if (typeof DeviceOrientationEvent.requestPermission === "function") {
-    // iOS: permission can only be requested from a user gesture (click; pointerdown does not count), retried on each tap until granted
+    // iOS: permission can only be requested from a user gesture (click/touchend; pointerdown does not count), retried on each tap until granted
+    compassStatus = "tap map";
+    let asking = false, listening = false;
     const askPermission = () => {
+      if (asking || listening) return;
+      asking = true;
+      compassStatus = "asking"; draw();
       DeviceOrientationEvent.requestPermission()
         .then((s) => {
+          asking = false;
           if (s === "granted") {
-            window.removeEventListener("click", askPermission);
+            listening = true;
+            compassStatus = "waiting";
             window.addEventListener("deviceorientation", onOrientation);
+          } else {
+            compassStatus = s;   // "denied"
           }
+          draw();
         })
-        .catch(() => {});
+        .catch((err) => { asking = false; compassStatus = String(err && err.name || err); draw(); });
     };
-    window.addEventListener("click", askPermission);
+    document.addEventListener("click", askPermission);
+    document.addEventListener("touchend", askPermission);
   } else {
+    compassStatus = "waiting";
     window.addEventListener("deviceorientationabsolute", onOrientation);
   }
 }
