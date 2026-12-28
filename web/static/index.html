@@ -144,9 +144,10 @@ function drawMoon(x, y, fraction, waxing) {
 function drawCompass() {
   const x = w - 36, y = 36, R = 22;
   if (compassHeading === null) {
-    // no compass found or no access to it; on iOS a hint says how to ask for access
-    text("No Compass", w - 8, compassNeedsTap ? y - 6 : y, "#888", "bold 12px Arial", "right");
-    if (compassNeedsTap) text("tap to enable", w - 8, y + 8, "#888", "9px Arial", "right");
+    // no compass found or no access to it; a hint says how to get it (iOS: tap, elsewhere: HTTPS)
+    const hint = compassNeedsTap ? "tap to enable" : (window.isSecureContext ? "" : "needs HTTPS");
+    text("No Compass", w - 8, hint ? y - 6 : y, "#888", "bold 12px Arial", "right");
+    if (hint) text(hint, w - 8, y + 8, "#888", "9px Arial", "right");
     return;
   }
   ctx.save();
@@ -299,7 +300,10 @@ if ("DeviceOrientationEvent" in window) {
     document.addEventListener("click", askPermission);
     document.addEventListener("touchend", askPermission);
   } else {
+    // Android Chrome reports the north-referenced angles in "deviceorientationabsolute"; other browsers
+    // (Firefox, Samsung Internet) send them in "deviceorientation" with absolute = true
     window.addEventListener("deviceorientationabsolute", onOrientation);
+    window.addEventListener("deviceorientation", onOrientation);
   }
 }
 
