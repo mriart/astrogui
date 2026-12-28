@@ -135,10 +135,13 @@ function drawMoon(x, y, fraction, waxing) {
   ctx.restore();
 }
 
-// Small compass in the top right corner; only drawn once the device has reported a heading
+// Small compass in the top right corner; shows "NC" until the device has reported a heading
 function drawCompass() {
-  if (compassHeading === null) return;
   const x = w - 36, y = 36, R = 22;
+  if (compassHeading === null) {
+    text("NC", x, y, "#888", "bold 14px Arial");   // no compass found or no access to it
+    return;
+  }
   ctx.save();
   ctx.translate(x, y);
   ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
@@ -251,12 +254,18 @@ function onOrientation(e) {
 
 if ("DeviceOrientationEvent" in window) {
   if (typeof DeviceOrientationEvent.requestPermission === "function") {
-    // iOS: permission can only be requested from a user gesture
-    window.addEventListener("pointerdown", () => {
+    // iOS: permission can only be requested from a user gesture (click; pointerdown does not count), retried on each tap until granted
+    const askPermission = () => {
       DeviceOrientationEvent.requestPermission()
-        .then((s) => { if (s === "granted") window.addEventListener("deviceorientation", onOrientation); })
+        .then((s) => {
+          if (s === "granted") {
+            window.removeEventListener("click", askPermission);
+            window.addEventListener("deviceorientation", onOrientation);
+          }
+        })
         .catch(() => {});
-    }, { once: true });
+    };
+    window.addEventListener("click", askPermission);
   } else {
     window.addEventListener("deviceorientationabsolute", onOrientation);
   }
