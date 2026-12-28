@@ -145,7 +145,8 @@ function drawCompass() {
   const x = w - 36, y = 36, R = 22;
   if (compassHeading === null) {
     // no compass found or no access to it; a hint says how to get it (iOS: tap, elsewhere: HTTPS)
-    const hint = compassNeedsTap ? "tap to enable" : (window.isSecureContext ? "" : "needs HTTPS");
+    const hint = compassNeedsTap ? "tap to enable" : !window.isSecureContext ? "needs HTTPS"
+               : compassNoData ? "allow Motion sensors" : "";
     text("No Compass", w - 8, hint ? y - 6 : y, "#888", "bold 12px Arial", "right");
     if (hint) text(hint, w - 8, y + 8, "#888", "9px Arial", "right");
     return;
@@ -203,7 +204,7 @@ function draw() {
       // Jupiter, bigger with the brown eye
       circle(x, y, radius * 1.4, "white");
       ctx.beginPath(); ctx.ellipse(x + 2.4, y + 3, 2.9, 1.8, 0, 0, Math.PI * 2);
-      ctx.fillStyle = "brown"; ctx.fill();
+      ctx.fillStyle = "orange"; ctx.fill();
     } else if (name === "mercury") {
       circle(x, y, radius * 0.8, "gray");   // 20% smaller than the other planets, no name
     } else if (name === "mars") {
@@ -260,9 +261,14 @@ canvas.addEventListener("pointerdown", (e) => {
 // Heading in degrees clockwise from north (null = no compass available)
 let compassHeading = null;
 let compassNeedsTap = false;   // iOS: access must be requested by tapping the "No Compass" label
+let compassNoData = false;     // events arrive but carry no angles: motion sensors blocked in the browser or missing
 
 function onOrientation(e) {
   let heading = null;
+  if (e.alpha === null && e.webkitCompassHeading === undefined) {
+    if (compassHeading === null && !compassNoData) { compassNoData = true; draw(); }
+    return;
+  }
   if (Number.isFinite(e.webkitCompassHeading)) heading = e.webkitCompassHeading;          // iOS
   else if (e.absolute && Number.isFinite(e.alpha)) heading = 360 - e.alpha;               // Android
   if (heading === null) return;
