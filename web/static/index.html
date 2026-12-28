@@ -135,9 +135,29 @@ function drawMoon(x, y, fraction, waxing) {
   ctx.restore();
 }
 
+// Small compass in the top right corner; only drawn once the device has reported a heading
+function drawCompass() {
+  if (compassHeading === null) return;
+  const x = w - 36, y = 36, R = 22;
+  ctx.save();
+  ctx.translate(x, y);
+  ctx.beginPath(); ctx.arc(0, 0, R, 0, Math.PI * 2);
+  ctx.fillStyle = "rgba(0,0,0,0.6)"; ctx.fill();
+  ctx.strokeStyle = "#888"; ctx.lineWidth = 1; ctx.stroke();
+  ctx.rotate(-compassHeading * Math.PI / 180);    // north points where the real north is
+  ctx.beginPath(); ctx.moveTo(0, -R + 4); ctx.lineTo(5, 0); ctx.lineTo(-5, 0); ctx.closePath();
+  ctx.fillStyle = "red"; ctx.fill();
+  ctx.beginPath(); ctx.moveTo(0, R - 4); ctx.lineTo(5, 0); ctx.lineTo(-5, 0); ctx.closePath();
+  ctx.fillStyle = "white"; ctx.fill();
+  ctx.restore();
+  const a = -compassHeading * Math.PI / 180;
+  text("N", x + Math.sin(a) * (R + 9), y - Math.cos(a) * (R + 9), "red", "bold 11px Arial");
+}
+
 function draw() {
   ctx.clearRect(0, 0, w, h);
   const cx = w / 2, cy = h / 2;
+  drawCompass();
 
   // Axes
   ctx.strokeStyle = "red";
@@ -212,6 +232,35 @@ canvas.addEventListener("pointerdown", (e) => {
   tooltip = lines.length && !same ? { x: px, y: py, lines } : null;
   draw();
 });
+
+// *** Compass ***
+// Heading in degrees clockwise from north (null = no compass available)
+let compassHeading = null;
+
+function onOrientation(e) {
+  let heading = null;
+  if (Number.isFinite(e.webkitCompassHeading)) heading = e.webkitCompassHeading;          // iOS
+  else if (e.absolute && Number.isFinite(e.alpha)) heading = 360 - e.alpha;               // Android
+  if (heading === null) return;
+  heading = (heading + ((screen.orientation && screen.orientation.angle) || 0) + 360) % 360;
+  if (compassHeading === null || Math.abs(heading - compassHeading) >= 1) {
+    compassHeading = heading;
+    draw();
+  }
+}
+
+if ("DeviceOrientationEvent" in window) {
+  if (typeof DeviceOrientationEvent.requestPermission === "function") {
+    // iOS: permission can only be requested from a user gesture
+    window.addEventListener("pointerdown", () => {
+      DeviceOrientationEvent.requestPermission()
+        .then((s) => { if (s === "granted") window.addEventListener("deviceorientation", onOrientation); })
+        .catch(() => {});
+    }, { once: true });
+  } else {
+    window.addEventListener("deviceorientationabsolute", onOrientation);
+  }
+}
 
 // *** Time ***
 // Displayed time = now + slider offset (minutes)
