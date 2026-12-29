@@ -168,8 +168,10 @@ function drawCompass() {
   text("N", x + Math.sin(a) * (R + 9), y - Math.cos(a) * (R + 9), "red", "bold 11px Arial");
   if (!compassAbsolute) {
     text("not aligned to north", x + R + 4, y + R + 10, "#888", "9px Arial", "right");
-    text(`${compassNote} v5 a${compassCount.abs} r${compassCount.rel} s${compassCount.sensor}`,
+    text(`${compassNote} v6 a${compassCount.abs} r${compassCount.rel} s${compassCount.sensor}`,
          x + R + 4, y + R + 22, "#666", "9px Arial", "right");   // diagnostics
+    text(Object.entries(sensorState).map(([k, v]) => `${k}:${v}`).join(" ") || "sensors not started",
+         x + R + 4, y + R + 34, "#666", "9px Arial", "right");
   }
 }
 
@@ -271,6 +273,7 @@ let compassNeedsTap = false;   // iOS: access must be requested by tapping the "
 let compassNote = "";          // why there is no heading (shown under "No Compass")
 let compassAbsolute = false;   // true once a north-referenced reading has been received
 const compassCount = { abs: 0, rel: 0, sensor: 0, lastAlpha: "-" };
+const sensorState = {};        // diagnostics: Generic Sensor name -> started / on / error name
 setInterval(() => { if (!compassAbsolute) draw(); }, 1000);   // refresh the diagnostics
 
 function setCompassNote(note) {
@@ -298,23 +301,27 @@ function onOrientation(e) {
 }
 
 // Android fallbacks when the orientation events give no north-referenced heading (Generic Sensor API)
-function startSensor(sensor, onReading) {
+function startSensor(name, sensor, onReading) {
+  sensorState[name] = "start";
+  sensor.addEventListener("activate", () => { sensorState[name] = "on"; });
   sensor.addEventListener("reading", () => { compassCount.sensor++; compassAbsolute = true; onReading(sensor); });
-  sensor.addEventListener("error", (e) => setCompassNote(e.error.name));
+  sensor.addEventListener("error", (e) => { sensorState[name] = e.error.name; });
   sensor.start();
 }
 
 function startOrientationSensor() {
+  sensorState.api = ("AbsoluteOrientationSensor" in window ? "A" : "-") + ("Magnetometer" in window ? "M" : "-") +
+                    ("Accelerometer" in window ? "G" : "-") + ("ondeviceorientationabsolute" in window ? "E" : "-");
   if (!("AbsoluteOrientationSensor" in window) && !("Magnetometer" in window)) return setCompassNote("no sensor API");
   // 1. fused orientation, needs accelerometer + gyroscope + magnetometer
   try {
-    startSensor(new AbsoluteOrientationSensor({ frequency: 10 }), (s) => {
+    startSensor("aos", new AbsoluteOrientationSensor({ frequency: 10 }), (s) => {
       const [x, y, z, w] = s.quaternion;
       // same angle as 360 - alpha: heading of the device's y axis in the east-north-up frame
       setHeading(Math.atan2(2 * (x * y - z * w), 1 - 2 * (x * x + z * z)) * 180 / Math.PI);
     });
   } catch (e) {
-    setCompassNote(e.name);
+    sensorState.aos = e.name;
   }
   // 2. phones without a gyroscope: raw magnetometer, tilted with the accelerometer (gravity) like Android's getOrientation
   try {
@@ -323,9 +330,10 @@ function startOrientationSensor() {
     try {
       const acc = new Accelerometer({ frequency: 10 });
       acc.addEventListener("reading", () => { g = smooth(g, [acc.x, acc.y, acc.z]); });
+      acc.addEventListener("error", (e) => { sensorState.acc = e.error.name; });
       acc.start();
-    } catch (e) { /* no accelerometer: assume the phone is flat */ }
-    startSensor(new Magnetometer({ frequency: 10 }), (s) => {
+    } catch (e) { sensorState.acc = e.name; }   // no accelerometer: assume the phone is flat
+    startSensor("mag", new Magnetometer({ frequency: 10 }), (s) => {
       m = smooth(m, [s.x, s.y, s.z]);
       const a = g || [0, 0, 9.8];
       const hx = m[1] * a[2] - m[2] * a[1], hy = m[2] * a[0] - m[0] * a[2], hz = m[0] * a[1] - m[1] * a[0];   // east = m x a
@@ -335,7 +343,7 @@ function startOrientationSensor() {
       setHeading((Math.atan2(ey, ny) * 180 / Math.PI + 360) % 360);
     });
   } catch (e) {
-    setCompassNote(e.name);
+    sensorState.mag = e.name;
   }
 }
 
