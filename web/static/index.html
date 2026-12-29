@@ -166,6 +166,7 @@ function drawCompass() {
   ctx.restore();
   const a = -compassHeading * Math.PI / 180;
   text("N", x + Math.sin(a) * (R + 9), y - Math.cos(a) * (R + 9), "red", "bold 11px Arial");
+  if (!compassAbsolute) text("not aligned to north", x + R + 4, y + R + 10, "#888", "9px Arial", "right");
 }
 
 function draw() {
@@ -264,6 +265,7 @@ canvas.addEventListener("pointerdown", (e) => {
 let compassHeading = null;
 let compassNeedsTap = false;   // iOS: access must be requested by tapping the "No Compass" label
 let compassNote = "";          // why there is no heading (shown under "No Compass")
+let compassAbsolute = false;   // true once a north-referenced reading has been received
 const compassCount = { abs: 0, rel: 0, sensor: 0, lastAlpha: "-" };
 setInterval(() => { if (compassHeading === null) draw(); }, 1000);   // refresh the diagnostics
 
@@ -283,8 +285,10 @@ function onOrientation(e) {
   let heading = null;
   compassCount[e.type === "deviceorientationabsolute" ? "abs" : "rel"]++;
   compassCount.lastAlpha = e.alpha === null ? "null" : `${Math.round(e.alpha)}${e.absolute ? "A" : "R"}`;
-  if (Number.isFinite(e.webkitCompassHeading)) heading = e.webkitCompassHeading;          // iOS
-  else if (e.absolute && Number.isFinite(e.alpha)) heading = 360 - e.alpha;               // Android
+  if (Number.isFinite(e.webkitCompassHeading)) { heading = e.webkitCompassHeading; compassAbsolute = true; }   // iOS
+  else if (e.absolute && Number.isFinite(e.alpha)) { heading = 360 - e.alpha; compassAbsolute = true; }       // Android
+  // Android phone with no magnetometer reading: relative angles still turn with the device but are not aligned to north
+  else if (!compassAbsolute && Number.isFinite(e.alpha)) heading = 360 - e.alpha;
   if (heading !== null) setHeading(heading);
   else if (e.alpha === null) setCompassNote("allow Motion sensors");   // event without angles
 }
@@ -296,6 +300,7 @@ function startOrientationSensor() {
     const sensor = new AbsoluteOrientationSensor({ frequency: 10 });
     sensor.addEventListener("reading", () => {
       compassCount.sensor++;
+      compassAbsolute = true;
       const [x, y, z, w] = sensor.quaternion;
       // same angle as 360 - alpha: heading of the device's y axis in the east-north-up frame
       setHeading(Math.atan2(2 * (x * y - z * w), 1 - 2 * (x * x + z * z)) * 180 / Math.PI);
@@ -338,7 +343,7 @@ if ("DeviceOrientationEvent" in window) {
     // (Firefox, Samsung Internet) send them in "deviceorientation" with absolute = true
     window.addEventListener("deviceorientationabsolute", onOrientation);
     window.addEventListener("deviceorientation", onOrientation);
-    setTimeout(() => { if (compassHeading === null) startOrientationSensor(); }, 2000);
+    setTimeout(() => { if (!compassAbsolute) startOrientationSensor(); }, 2000);
   }
 } else {
   setCompassNote("no orientation API");
