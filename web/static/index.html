@@ -140,17 +140,15 @@ function drawMoon(x, y, fraction, waxing) {
   ctx.restore();
 }
 
-// Small compass in the top right corner; shows "No Compass" until the device has reported a heading
+// Small compass in the top right corner (iOS and Android only); shows "No Compass" until the device has reported a heading
 function drawCompass() {
+  if (!compassPlatform) return;
   const x = w - 36, y = 36, R = 22;
   if (compassHeading === null) {
     // no compass found or no access to it; a hint says how to get it (iOS: tap, elsewhere: HTTPS)
     const hint = compassNeedsTap ? "tap to enable" : !window.isSecureContext ? "needs HTTPS" : compassNote;
-    text("No Compass", w - 8, y - 6, "#888", "bold 12px Arial", "right");
+    text("No Compass", w - 8, hint ? y - 6 : y, "#888", "bold 12px Arial", "right");
     if (hint) text(hint, w - 8, y + 8, "#888", "9px Arial", "right");
-    // diagnostics (v4): events received: absolute / relative / sensor readings, last alpha seen
-    text(`v4 a${compassCount.abs} r${compassCount.rel} s${compassCount.sensor} ${compassCount.lastAlpha}`,
-         w - 8, y + 20, "#666", "9px Arial", "right");
     return;
   }
   ctx.save();
@@ -166,13 +164,7 @@ function drawCompass() {
   ctx.restore();
   const a = -compassHeading * Math.PI / 180;
   text("N", x + Math.sin(a) * (R + 9), y - Math.cos(a) * (R + 9), "red", "bold 11px Arial");
-  if (!compassAbsolute) {
-    text("not aligned to north", x + R + 4, y + R + 10, "#888", "9px Arial", "right");
-    text(`${compassNote} v6 a${compassCount.abs} r${compassCount.rel} s${compassCount.sensor}`,
-         x + R + 4, y + R + 22, "#666", "9px Arial", "right");   // diagnostics
-    text(Object.entries(sensorState).map(([k, v]) => `${k}:${v}`).join(" ") || "sensors not started",
-         x + R + 4, y + R + 34, "#666", "9px Arial", "right");
-  }
+  if (!compassAbsolute) text("not aligned to north", x + R + 4, y + R + 10, "#888", "9px Arial", "right");
 }
 
 function draw() {
@@ -267,14 +259,15 @@ canvas.addEventListener("pointerdown", (e) => {
 });
 
 // *** Compass ***
+// Only shown on iOS and Android; on any other device (laptop, desktop) nothing is drawn.
+// Chrome on Android also defines DeviceOrientationEvent.requestPermission, so the platform comes from the user agent.
+const isIOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1);
+const compassPlatform = isIOS || /Android/.test(navigator.userAgent);
 // Heading in degrees clockwise from north (null = no compass available)
 let compassHeading = null;
 let compassNeedsTap = false;   // iOS: access must be requested by tapping the "No Compass" label
 let compassNote = "";          // why there is no heading (shown under "No Compass")
 let compassAbsolute = false;   // true once a north-referenced reading has been received
-const compassCount = { abs: 0, rel: 0, sensor: 0, lastAlpha: "-" };
-const sensorState = {};        // diagnostics: Generic Sensor name -> started / on / error name
-setInterval(() => { if (!compassAbsolute) draw(); }, 1000);   // refresh the diagnostics
 
 function setCompassNote(note) {
   if (compassNote !== note) { compassNote = note; draw(); }
@@ -290,8 +283,6 @@ function setHeading(heading) {
 
 function onOrientation(e) {
   let heading = null;
-  compassCount[e.type === "deviceorientationabsolute" ? "abs" : "rel"]++;
-  compassCount.lastAlpha = e.alpha === null ? "null" : `${Math.round(e.alpha)}${e.absolute ? "A" : "R"}`;
   if (Number.isFinite(e.webkitCompassHeading)) { heading = e.webkitCompassHeading; compassAbsolute = true; }   // iOS
   else if (e.absolute && Number.isFinite(e.alpha)) { heading = 360 - e.alpha; compassAbsolute = true; }       // Android
   // Android phone with no magnetometer reading: relative angles still turn with the device but are not aligned to north
@@ -301,28 +292,21 @@ function onOrientation(e) {
 }
 
 // Android fallbacks when the orientation events give no north-referenced heading (Generic Sensor API)
-function startSensor(name, sensor, onReading) {
-  sensorState[name] = "start";
-  sensor.addEventListener("activate", () => { sensorState[name] = "on"; });
-  sensor.addEventListener("reading", () => { compassCount.sensor++; compassAbsolute = true; onReading(sensor); });
-  sensor.addEventListener("error", (e) => { sensorState[name] = e.error.name; });
+function startSensor(sensor, onReading) {
+  sensor.addEventListener("reading", () => { compassAbsolute = true; onReading(sensor); });
   sensor.start();
 }
 
 function startOrientationSensor() {
-  sensorState.api = ("AbsoluteOrientationSensor" in window ? "A" : "-") + ("Magnetometer" in window ? "M" : "-") +
-                    ("Accelerometer" in window ? "G" : "-") + ("ondeviceorientationabsolute" in window ? "E" : "-");
   if (!("AbsoluteOrientationSensor" in window) && !("Magnetometer" in window)) return setCompassNote("no sensor API");
   // 1. fused orientation, needs accelerometer + gyroscope + magnetometer
   try {
-    startSensor("aos", new AbsoluteOrientationSensor({ frequency: 10 }), (s) => {
+    startSensor(new AbsoluteOrientationSensor({ frequency: 10 }), (s) => {
       const [x, y, z, w] = s.quaternion;
       // same angle as 360 - alpha: heading of the device's y axis in the east-north-up frame
       setHeading(Math.atan2(2 * (x * y - z * w), 1 - 2 * (x * x + z * z)) * 180 / Math.PI);
     });
-  } catch (e) {
-    sensorState.aos = e.name;
-  }
+  } catch (e) { /* not available on this phone */ }
   // 2. phones without a gyroscope: raw magnetometer, tilted with the accelerometer (gravity) like Android's getOrientation
   try {
     let g = null, m = null;
@@ -330,10 +314,9 @@ function startOrientationSensor() {
     try {
       const acc = new Accelerometer({ frequency: 10 });
       acc.addEventListener("reading", () => { g = smooth(g, [acc.x, acc.y, acc.z]); });
-      acc.addEventListener("error", (e) => { sensorState.acc = e.error.name; });
       acc.start();
-    } catch (e) { sensorState.acc = e.name; }   // no accelerometer: assume the phone is flat
-    startSensor("mag", new Magnetometer({ frequency: 10 }), (s) => {
+    } catch (e) { /* no accelerometer: assume the phone is flat */ }
+    startSensor(new Magnetometer({ frequency: 10 }), (s) => {
       m = smooth(m, [s.x, s.y, s.z]);
       const a = g || [0, 0, 9.8];
       const hx = m[1] * a[2] - m[2] * a[1], hy = m[2] * a[0] - m[0] * a[2], hz = m[0] * a[1] - m[1] * a[0];   // east = m x a
@@ -342,20 +325,19 @@ function startOrientationSensor() {
       const ey = hy / mag, ny = (a[2] / an) * hx / mag - (a[0] / an) * hz / mag;   // y of east and of north = (a x east)
       setHeading((Math.atan2(ey, ny) * 180 / Math.PI + 360) % 360);
     });
-  } catch (e) {
-    sensorState.mag = e.name;
-  }
+  } catch (e) { /* not available on this phone */ }
 }
 
-if ("DeviceOrientationEvent" in window) {
+if (!compassPlatform) {
+  // laptop / desktop: no compass
+} else if ("DeviceOrientationEvent" in window) {
   // Listen right away (Android Chrome needs no permission; on iOS nothing arrives until it is granted below).
   // Android Chrome reports the north-referenced angles in "deviceorientationabsolute"; other browsers
   // (Firefox, Samsung Internet) send them in "deviceorientation" with absolute = true
   window.addEventListener("deviceorientationabsolute", onOrientation);
   window.addEventListener("deviceorientation", onOrientation);
-  setTimeout(() => { if (!compassAbsolute) startOrientationSensor(); }, 2000);
-  // Chrome may define requestPermission too, so this must not replace the listeners above
-  if (typeof DeviceOrientationEvent.requestPermission === "function") {
+  if (!isIOS) setTimeout(() => { if (!compassAbsolute) startOrientationSensor(); }, 2000);
+  if (isIOS && typeof DeviceOrientationEvent.requestPermission === "function") {
     // iOS: permission can only be requested from a user gesture (click/touchend; pointerdown does not count),
     // here a tap on the "No Compass" label, retried on each tap until granted
     compassNeedsTap = true;
