@@ -75,7 +75,7 @@ function computeSky(date) {
 // *** Drawing ***
 let sky = null;           // {bodies: {name: {alt, azi}}, moon: {fraction, waxing, phase}} for the displayed time
 let bodyLocations = [];   // [{id, x, y, r, alt, azi}] for tap detection
-let tooltip = null;       // {x, y, lines}
+let tooltip = null;       // {x, y, ids, lines}
 let w = 0, h = 0;
 
 // In the southern hemisphere the view faces north (the sun path is there): same layout turned 180 degrees,
@@ -221,7 +221,17 @@ function draw() {
     bodyLocations.push({ id: name, x, y, r: name === "moon" ? 12 : radius, alt: b.alt, azi: b.azi });
   }
 
-  if (tooltip) drawTooltip();
+  if (tooltip) { tooltip.lines = tooltipLines(tooltip.ids); drawTooltip(); }   // figures follow the displayed time
+}
+
+function tooltipLines(ids) {
+  const lines = [];
+  for (const b of bodyLocations) {
+    if (!ids.includes(b.id)) continue;
+    lines.push(b.id.toUpperCase(), `Alt: ${b.alt.toFixed(2)}\u00B0`, `Azi: ${b.azi.toFixed(2)}\u00B0`);
+    if (b.id === "moon") lines.push(sky.moon.phase, `Lit: ${(sky.moon.fraction * 100).toFixed(0)}%`);
+  }
+  return lines;
 }
 
 function drawTooltip() {
@@ -245,16 +255,10 @@ function drawTooltip() {
 canvas.addEventListener("pointerdown", (e) => {
   const rect = canvas.getBoundingClientRect();
   const px = e.clientX - rect.left, py = e.clientY - rect.top;
-  const lines = [];
-  for (const b of bodyLocations) {
-    if (Math.hypot(px - b.x, py - b.y) < b.r + 18) {
-      lines.push(b.id.toUpperCase(), `Alt: ${b.alt.toFixed(2)}\u00B0`, `Azi: ${b.azi.toFixed(2)}\u00B0`);
-      if (b.id === "moon") lines.push(sky.moon.phase, `Lit: ${(sky.moon.fraction * 100).toFixed(0)}%`);
-    }
-  }
+  const ids = bodyLocations.filter(b => Math.hypot(px - b.x, py - b.y) < b.r + 18).map(b => b.id);
   // Tapping the same body(ies) again hides the tooltip
-  const same = tooltip && lines.length === tooltip.lines.length && lines.every((l, i) => l === tooltip.lines[i]);
-  tooltip = lines.length && !same ? { x: px, y: py, lines } : null;
+  const same = tooltip && ids.length === tooltip.ids.length && ids.every((id, i) => id === tooltip.ids[i]);
+  tooltip = ids.length && !same ? { x: px, y: py, ids, lines: [] } : null;
   draw();
 });
 
@@ -389,7 +393,6 @@ function update() {
   const t = displayedDate();
   sky = computeSky(t);
   updateClock(t);
-  tooltip = null;
   draw();
 }
 
