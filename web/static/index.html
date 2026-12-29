@@ -166,7 +166,11 @@ function drawCompass() {
   ctx.restore();
   const a = -compassHeading * Math.PI / 180;
   text("N", x + Math.sin(a) * (R + 9), y - Math.cos(a) * (R + 9), "red", "bold 11px Arial");
-  if (!compassAbsolute) text("not aligned to north", x + R + 4, y + R + 10, "#888", "9px Arial", "right");
+  if (!compassAbsolute) {
+    text("not aligned to north", x + R + 4, y + R + 10, "#888", "9px Arial", "right");
+    text(`${compassNote} v5 a${compassCount.abs} r${compassCount.rel} s${compassCount.sensor}`,
+         x + R + 4, y + R + 22, "#666", "9px Arial", "right");   // diagnostics
+  }
 }
 
 function draw() {
@@ -267,10 +271,10 @@ let compassNeedsTap = false;   // iOS: access must be requested by tapping the "
 let compassNote = "";          // why there is no heading (shown under "No Compass")
 let compassAbsolute = false;   // true once a north-referenced reading has been received
 const compassCount = { abs: 0, rel: 0, sensor: 0, lastAlpha: "-" };
-setInterval(() => { if (compassHeading === null) draw(); }, 1000);   // refresh the diagnostics
+setInterval(() => { if (!compassAbsolute) draw(); }, 1000);   // refresh the diagnostics
 
 function setCompassNote(note) {
-  if (compassHeading === null && compassNote !== note) { compassNote = note; draw(); }
+  if (compassNote !== note) { compassNote = note; draw(); }
 }
 
 function setHeading(heading) {
