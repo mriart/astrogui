@@ -348,6 +348,13 @@ function startOrientationSensor() {
 }
 
 if ("DeviceOrientationEvent" in window) {
+  // Listen right away (Android Chrome needs no permission; on iOS nothing arrives until it is granted below).
+  // Android Chrome reports the north-referenced angles in "deviceorientationabsolute"; other browsers
+  // (Firefox, Samsung Internet) send them in "deviceorientation" with absolute = true
+  window.addEventListener("deviceorientationabsolute", onOrientation);
+  window.addEventListener("deviceorientation", onOrientation);
+  setTimeout(() => { if (!compassAbsolute) startOrientationSensor(); }, 2000);
+  // Chrome may define requestPermission too, so this must not replace the listeners above
   if (typeof DeviceOrientationEvent.requestPermission === "function") {
     // iOS: permission can only be requested from a user gesture (click/touchend; pointerdown does not count),
     // here a tap on the "No Compass" label, retried on each tap until granted
@@ -365,7 +372,6 @@ if ("DeviceOrientationEvent" in window) {
           if (s === "granted") {
             listening = true;
             compassNeedsTap = false;
-            window.addEventListener("deviceorientation", onOrientation);
             draw();
           }
         })
@@ -373,12 +379,6 @@ if ("DeviceOrientationEvent" in window) {
     };
     document.addEventListener("click", askPermission);
     document.addEventListener("touchend", askPermission);
-  } else {
-    // Android Chrome reports the north-referenced angles in "deviceorientationabsolute"; other browsers
-    // (Firefox, Samsung Internet) send them in "deviceorientation" with absolute = true
-    window.addEventListener("deviceorientationabsolute", onOrientation);
-    window.addEventListener("deviceorientation", onOrientation);
-    setTimeout(() => { if (!compassAbsolute) startOrientationSensor(); }, 2000);
   }
 } else {
   setCompassNote("no orientation API");
