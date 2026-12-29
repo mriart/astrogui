@@ -293,20 +293,43 @@ function onOrientation(e) {
   else if (e.alpha === null) setCompassNote("allow Motion sensors");   // event without angles
 }
 
-// Android fallback when the orientation events give no heading: Generic Sensor API, north-referenced
+// Android fallbacks when the orientation events give no north-referenced heading (Generic Sensor API)
+function startSensor(sensor, onReading) {
+  sensor.addEventListener("reading", () => { compassCount.sensor++; compassAbsolute = true; onReading(sensor); });
+  sensor.addEventListener("error", (e) => setCompassNote(e.error.name));
+  sensor.start();
+}
+
 function startOrientationSensor() {
-  if (!("AbsoluteOrientationSensor" in window)) return setCompassNote("no sensor API");
+  if (!("AbsoluteOrientationSensor" in window) && !("Magnetometer" in window)) return setCompassNote("no sensor API");
+  // 1. fused orientation, needs accelerometer + gyroscope + magnetometer
   try {
-    const sensor = new AbsoluteOrientationSensor({ frequency: 10 });
-    sensor.addEventListener("reading", () => {
-      compassCount.sensor++;
-      compassAbsolute = true;
-      const [x, y, z, w] = sensor.quaternion;
+    startSensor(new AbsoluteOrientationSensor({ frequency: 10 }), (s) => {
+      const [x, y, z, w] = s.quaternion;
       // same angle as 360 - alpha: heading of the device's y axis in the east-north-up frame
       setHeading(Math.atan2(2 * (x * y - z * w), 1 - 2 * (x * x + z * z)) * 180 / Math.PI);
     });
-    sensor.addEventListener("error", (e) => setCompassNote(e.error.name));
-    sensor.start();
+  } catch (e) {
+    setCompassNote(e.name);
+  }
+  // 2. phones without a gyroscope: raw magnetometer, tilted with the accelerometer (gravity) like Android's getOrientation
+  try {
+    let g = null, m = null;
+    const smooth = (old, v) => old ? old.map((o, i) => o + 0.2 * (v[i] - o)) : v;
+    try {
+      const acc = new Accelerometer({ frequency: 10 });
+      acc.addEventListener("reading", () => { g = smooth(g, [acc.x, acc.y, acc.z]); });
+      acc.start();
+    } catch (e) { /* no accelerometer: assume the phone is flat */ }
+    startSensor(new Magnetometer({ frequency: 10 }), (s) => {
+      m = smooth(m, [s.x, s.y, s.z]);
+      const a = g || [0, 0, 9.8];
+      const hx = m[1] * a[2] - m[2] * a[1], hy = m[2] * a[0] - m[0] * a[2], hz = m[0] * a[1] - m[1] * a[0];   // east = m x a
+      const mag = Math.hypot(hx, hy, hz), an = Math.hypot(...a);
+      if (!mag || !an) return;
+      const ey = hy / mag, ny = (a[2] / an) * hx / mag - (a[0] / an) * hz / mag;   // y of east and of north = (a x east)
+      setHeading((Math.atan2(ey, ny) * 180 / Math.PI + 360) % 360);
+    });
   } catch (e) {
     setCompassNote(e.name);
   }
